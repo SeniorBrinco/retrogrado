@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Mercurio Retrógrado - Vista desde la Tierra</title>
+<style>
+    body { margin: 0; background: black; overflow: hidden; }
+    canvas { display: block; }
+    .control-button {
+        position: absolute;
+        width: 50px; height: 50px;
+        border: 1px solid white; border-radius: 50%;
+        background: black; color: white; font-size: 20px; cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+        transition: border-color 0.3s, color 0.3s;
+    }
+    .control-button:hover { border-color: orange; color: orange; }
+
+    #playPause {
+        bottom: 20px; left: 50%;
+        transform: translateX(-50%);
+    }
+    #speedButton {
+        bottom: 20px; left: calc(50% + 60px);
+        transform: translateX(-50%);
+    }
+    #clearButton {
+        bottom: 20px; left: calc(50% - 60px);
+        transform: translateX(-50%);
+    }
+
+    #speedButton.active {
+        border-color: #00ff00;
+        color: #00ff00;
+    }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="playPause" class="control-button">⏸</div>
+<div id="speedButton" class="control-button">⏩</div>
+<div id="clearButton" class="control-button">🗑️</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let paused = false;
+
+document.getElementById('playPause').addEventListener('click', () => {
+    paused = !paused;
+    document.getElementById('playPause').textContent = paused ? '▶' : '⏸';
+});
+
+let time = 0.75 * Math.PI; // Inicia a las 6 en punto
+const baseSpeed = 0.00666;
+let speed = baseSpeed;
+let isFast = false;
+
+document.getElementById('speedButton').addEventListener('click', () => {
+    isFast = !isFast;
+    if (isFast) {
+        speed = baseSpeed * 2;
+        document.getElementById('speedButton').classList.add('active');
+    } else {
+        speed = baseSpeed;
+        document.getElementById('speedButton').classList.remove('active');
+    }
+});
+
+let trail = [];
+const TRAIL_MAX = 20000;
+let prevAppAngle = null;
+let retroState = false;
+
+document.getElementById('clearButton').addEventListener('click', () => {
+    trail = [];
+    prevAppAngle = null;
+});
+
+// Listener para eventos del teclado
+document.addEventListener('keydown', (event) => {
+    if (event.code === 'Space') {
+        paused = !paused;
+        document.getElementById('playPause').textContent = paused ? '▶' : '⏸';
+    }
+    if (event.key === 'x' || event.key === 'X') {
+        isFast = !isFast;
+        speed = isFast ? baseSpeed * 2 : baseSpeed;
+        if (isFast) {
+            document.getElementById('speedButton').classList.add('active');
+        } else {
+            document.getElementById('speedButton').classList.remove('active');
+        }
+    }
+    if (event.key === 'd' || event.key === 'D') {
+        trail = [];
+        prevAppAngle = null;
+    }
+});
+
+// Fondo de estrellas fijo
+let stars = [];
+function generateStars(count) {
+    for (let i = 0; i < count; i++) {
+        stars.push({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            r: Math.random() * 1.5
+        });
+    }
+}
+function drawStars() {
+    ctx.fillStyle = 'white';
+    for (let s of stars) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+generateStars(500);
+
+// Órbitas
+function drawOrbit(x, y, radius) {
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 0.5;
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+}
+
+// Planeta/Sol con efecto 3D
+function drawPlanet3D(x, y, radius, colorLight, colorDark, glow=false) {
+    let grad = ctx.createRadialGradient(
+        x - radius/3, y - radius/3, radius * 0.1,
+        x, y, radius
+    );
+    grad.addColorStop(0, colorLight);
+    grad.addColorStop(1, colorDark);
+
+    if (glow) {
+        ctx.shadowBlur = radius * 1.5;
+        ctx.shadowColor = colorLight;
+    } else {
+        ctx.shadowBlur = 0;
+    }
+
+    ctx.beginPath();
+    ctx.fillStyle = grad;
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+}
+
+// Parámetros del sistema
+const rMercurio = 150;
+const rTierra = 350;
+const rProyeccion = rTierra * 2.1;
+
+function drawBackground() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawStars();
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    drawOrbit(cx, cy, rMercurio);
+    drawOrbit(cx, cy, rTierra);
+}
+
+function draw() {
+    drawBackground();
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+
+    const angMercurio = time * 4.15;
+    const angTierra = time * 1;
+
+    const xMercurio = cx + rMercurio * Math.cos(angMercurio);
+    const yMercurio = cy + rMercurio * Math.sin(angMercurio);
+
+    const xTierra = cx + rTierra * Math.cos(angTierra);
+    const yTierra = cy + rTierra * Math.sin(angTierra);
+
+    let retrogrado = retroState;
+    if (!paused) {
+        let appAngle = Math.atan2(yMercurio - yTierra, xMercurio - xTierra);
+        if (prevAppAngle !== null) {
+            let delta = Math.atan2(Math.sin(appAngle - prevAppAngle), Math.cos(appAngle - prevAppAngle));
+            retrogrado = delta < 0;
+        }
+        prevAppAngle = appAngle;
+        retroState = retrogrado;
+    }
+
+    const relX = xMercurio - xTierra;
+    const relY = yMercurio - yTierra;
+    const relMag = Math.sqrt(relX*relX + relY*relY) || 1;
+    const normX = relX / relMag;
+    const normY = relY / relMag;
+    const projX = xTierra + normX * rProyeccion;
+    const projY = yTierra + normY * rProyeccion;
+
+    if (!paused) {
+        trail.push({ x: projX, y: projY, retro: retrogrado });
+        if (trail.length > TRAIL_MAX) trail.shift();
+    }
+
+    ctx.lineWidth = 2;
+    for (let i = 1; i < trail.length; i++) {
+        ctx.beginPath();
+        ctx.moveTo(trail[i-1].x, trail[i-1].y);
+        ctx.lineTo(trail[i].x, trail[i].y);
+        ctx.strokeStyle = trail[i].retro ? '#00ffff' : '#ff9933';
+        ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(xTierra, yTierra);
+    ctx.lineTo(projX, projY);
+    ctx.strokeStyle = retrogrado ? '#00ffff' : '#ff9933';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    drawPlanet3D(cx, cy, 55, '#ffe066', '#cc9900', true);
+    drawPlanet3D(xMercurio, yMercurio, 13, '#d9d9d9', '#666666');
+    drawPlanet3D(xTierra, yTierra, 34, '#66b3ff', '#003366');
+
+    if (!paused) time += speed;
+    requestAnimationFrame(draw);
+}
+
+draw();
+</script>
+</body>
+</html>
